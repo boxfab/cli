@@ -1,0 +1,41 @@
+{
+  "name": "@boxfab/cli",
+  "version": "1.0.0",
+  "description": "Official BoxFab CLI for bare-metal microVM sandboxes, instant memory-snapshot branching, live compute scaling, custom templates, and MCP setup",
+  "homepage": "https://boxfab.io",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/boxfab/cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/boxfab/cli/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "boxfab",
+    "sandbox",
+    "cli",
+    "microvm",
+    "ai-agents",
+    "mcp"
+  ],
+  "bin": {
+    "boxfab": "bin/boxfab.mjs"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/launcher.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}
