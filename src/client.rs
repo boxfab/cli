@@ -1047,13 +1047,13 @@ mod tests {
     fn rack_selection_follows_priority_order() {
         let resp = RackDiscoveryResponse {
             tenant_id: "ten-1".to_owned(),
-            default_rack_id: Some("us-west-1".to_owned()),
-            default_rack_url: Some("https://us-west-1.boxfab.dev".to_owned()),
+            default_rack_id: Some("us-west1".to_owned()),
+            default_rack_url: Some("https://us-west1.boxfab.dev".to_owned()),
             racks: vec![
                 RackDiscoveryEntry {
-                    rack_id: "us-west-1".to_owned(),
-                    endpoint_domain: "us-west-1.boxfab.dev".to_owned(),
-                    rack_url: "https://us-west-1.boxfab.dev".to_owned(),
+                    rack_id: "us-west1".to_owned(),
+                    endpoint_domain: "us-west1.boxfab.dev".to_owned(),
+                    rack_url: "https://us-west1.boxfab.dev".to_owned(),
                     connected: true,
                 },
                 RackDiscoveryEntry {
@@ -1066,8 +1066,8 @@ mod tests {
         };
 
         let (id, url) = select_discovered_rack(&resp, None).unwrap();
-        assert_eq!(id.as_deref(), Some("us-west-1"));
-        assert_eq!(url, "https://us-west-1.boxfab.dev");
+        assert_eq!(id.as_deref(), Some("us-west1"));
+        assert_eq!(url, "https://us-west1.boxfab.dev");
 
         let (id, url) = select_discovered_rack(&resp, Some("eu-central-1")).unwrap();
         assert_eq!(id.as_deref(), Some("eu-central-1"));

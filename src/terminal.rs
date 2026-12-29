@@ -598,8 +598,8 @@ mod tests {
     #[test]
     fn builds_wss_and_ws_terminal_urls() {
         assert_eq!(
-            build_terminal_ws_url("https://us-west-1.boxfab.dev/", "sb-019abc").unwrap(),
-            "wss://us-west-1.boxfab.dev/v1/sandboxes/sb-019abc/terminal"
+            build_terminal_ws_url("https://us-west1.boxfab.dev/", "sb-019abc").unwrap(),
+            "wss://us-west1.boxfab.dev/v1/sandboxes/sb-019abc/terminal"
         );
         assert_eq!(
             build_terminal_ws_url("http://127.0.0.1:9090", "sb-local").unwrap(),
