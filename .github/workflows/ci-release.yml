@@ -7,6 +7,11 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: "Also publish @boxfab/cli to npm (requires matching GitHub Release v<version>)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -185,3 +190,55 @@ jobs:
               --title "$TITLE" \
               --notes "$NOTES"
           fi
+
+  publish-npm:
+    name: Publish @boxfab/cli to npm
+    needs: [check, publish-release]
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+      || (github.event_name == 'workflow_dispatch' && inputs.publish_npm)
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup Node.js 22 (npm provenance publish)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Verify package version & matching GitHub Release
+        working-directory: npm/boxfab-cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PKG_VERSION="$(node -p 'require("./package.json").version')"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+              echo "::error::Tag version ($TAG_VERSION) does not match npm/boxfab-cli/package.json version ($PKG_VERSION)."
+              exit 1
+            fi
+          fi
+          gh release view "v${PKG_VERSION}" -R "${GITHUB_REPOSITORY}" >/dev/null
+
+      - name: Run @boxfab/cli launcher tests
+        run: node --test npm/boxfab-cli/test/launcher.test.mjs
+
+      - name: Publish @boxfab/cli to npm with provenance
+        working-directory: npm/boxfab-cli
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            npm install -g npm@latest
+          fi
+          npm publish --provenance --access public
