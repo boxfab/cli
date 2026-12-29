@@ -207,11 +207,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
-      - name: Setup Node.js 22 (npm provenance publish)
+      - name: Setup Node.js 22 (npm Trusted Publishing)
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          registry-url: "https://registry.npmjs.org"
 
       - name: Verify package version & matching GitHub Release
         working-directory: npm/boxfab-cli
@@ -232,13 +231,9 @@ jobs:
       - name: Run @boxfab/cli launcher tests
         run: node --test npm/boxfab-cli/test/launcher.test.mjs
 
-      - name: Publish @boxfab/cli to npm with provenance
+      - name: Publish @boxfab/cli to npm via OIDC Trusted Publishing
         working-directory: npm/boxfab-cli
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            npm install -g npm@latest
-          fi
+          npm install -g npm@latest
           npm publish --provenance --access public
