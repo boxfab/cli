@@ -395,7 +395,7 @@ fn open_private_file(path: &Path) -> Result<fs::File, std::io::Error> {
     }
 }
 
-/// Normalizes an HTTP/HTTPS URL or bare host (e.g. `us-west-1.boxfab.dev` -> `https://us-west-1.boxfab.dev`).
+/// Normalizes an HTTP/HTTPS URL or bare host (e.g. `us-west1.boxfab.dev` -> `https://us-west1.boxfab.dev`).
 pub fn normalize_http_url(raw: &str, field_name: &str) -> Result<String, BoxFabError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -446,8 +446,8 @@ mod tests {
     #[test]
     fn normalizes_urls_and_bare_hosts() {
         assert_eq!(
-            normalize_http_url("us-west-1.boxfab.dev/", "rack_url").unwrap(),
-            "https://us-west-1.boxfab.dev"
+            normalize_http_url("us-west1.boxfab.dev/", "rack_url").unwrap(),
+            "https://us-west1.boxfab.dev"
         );
         assert_eq!(
             normalize_http_url("http://127.0.0.1:8080/", "rack_url").unwrap(),
@@ -464,8 +464,8 @@ mod tests {
         let creds = StoredCredentials {
             api_key: "fab_live_test_secret_1234567890".to_owned(),
             control_url: DEFAULT_CONTROL_URL.to_owned(),
-            default_rack_url: Some("https://us-west-1.boxfab.dev".to_owned()),
-            default_rack_id: Some("us-west-1".to_owned()),
+            default_rack_url: Some("https://us-west1.boxfab.dev".to_owned()),
+            default_rack_id: Some("us-west1".to_owned()),
             tenant_id: Some("01950000-0000-7000-8000-000000000001".to_owned()),
             workspace_name: Some("Acme AI".to_owned()),
             workspace_slug: Some("acme-ai".to_owned()),

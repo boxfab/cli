@@ -88,7 +88,7 @@ fn sample_sandbox(id: &str, state: &str, vcpu_milli: u32, mem_mib: u32) -> Value
         "placement": "shared",
         "created_at_unix": 1767000000,
         "expires_at_unix": 1767003600,
-        "base_url": format!("https://{id}.us-west-1.boxfab.dev"),
+        "base_url": format!("https://{id}.us-west1.boxfab.dev"),
         "metadata": {}
     })
 }
@@ -197,8 +197,8 @@ async fn mock_get_me(
                 "billing_mode": "prepaid",
                 "racks": [
                     {
-                        "rack_id": "us-west-1",
-                        "endpoint_domain": "us-west-1.boxfab.dev",
+                        "rack_id": "us-west1",
+                        "endpoint_domain": "us-west1.boxfab.dev",
                         "rack_url": rack_url,
                         "connected": true
                     }
@@ -217,12 +217,12 @@ async fn mock_discover_racks(
     let rack_url = state.rack_url.lock().unwrap().clone();
     Ok(Json(json!({
         "tenant_id": TEST_TENANT_ID,
-        "default_rack_id": "us-west-1",
+        "default_rack_id": "us-west1",
         "default_rack_url": rack_url,
         "racks": [
             {
-                "rack_id": "us-west-1",
-                "endpoint_domain": "us-west-1.boxfab.dev",
+                "rack_id": "us-west1",
+                "endpoint_domain": "us-west1.boxfab.dev",
                 "rack_url": rack_url,
                 "connected": true
             }
@@ -604,7 +604,7 @@ async fn mock_expose_port(
     Ok(Json(json!({
         "sandbox_id": id,
         "port": port,
-        "url": format!("https://{port}-{id}.us-west-1.boxfab.dev")
+        "url": format!("https://{port}-{id}.us-west1.boxfab.dev")
     })))
 }
 
