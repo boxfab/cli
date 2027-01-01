@@ -75,7 +75,7 @@ pub enum Commands {
     Snapshot(SnapshotCommand),
 
     /// List templates and build custom layered templates with live streaming logs.
-    #[command(alias = "tpl")]
+    #[command(aliases = ["tpl", "templates"])]
     Template(TemplateCommand),
 
     /// Manage write-only host-injected egress secrets (never placed in sandbox RAM).
@@ -593,13 +593,21 @@ pub struct TemplateBuildArgs {
     #[arg(long = "image", value_name = "OCI_IMAGE")]
     pub image: Option<String>,
 
-    /// Default vCPU allocation for sandboxes launched from this template.
-    #[arg(long, default_value_t = 2)]
-    pub vcpu: u32,
+    /// Default vCPU count when creating sandboxes from this template (1..=64).
+    #[arg(long = "default-vcpu", alias = "vcpu", value_name = "VCPU")]
+    pub default_vcpu: Option<u32>,
 
-    /// Default RAM allocation in MiB for sandboxes launched from this template.
-    #[arg(long, default_value_t = 512)]
-    pub mem: u32,
+    /// Default RAM in MiB when creating sandboxes from this template.
+    #[arg(long = "default-mem-mib", alias = "mem", value_name = "MIB")]
+    pub default_mem_mib: Option<u32>,
+
+    /// Maximum live-scaling vCPU ceiling (1..=64).
+    #[arg(long = "max-vcpu", value_name = "VCPU")]
+    pub max_vcpu: Option<u32>,
+
+    /// Maximum live-scaling RAM ceiling in MiB.
+    #[arg(long = "max-mem-mib", value_name = "MIB")]
+    pub max_mem_mib: Option<u32>,
 
     /// Default egress preset for sandboxes launched from this template.
     #[arg(long, value_enum, default_value_t = EgressPresetArg::Packages)]
@@ -731,12 +739,116 @@ pub struct McpStatusArgs {
 
 #[cfg(test)]
 mod tests {
-    use clap::CommandFactory;
+    use clap::{CommandFactory, Parser};
 
-    use super::Cli;
+    use super::{Cli, Commands, TemplateSubcommand};
 
     #[test]
     fn clap_cli_definition_has_no_conflicts() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn template_build_compute_flags_default_to_none_when_omitted() {
+        let cli = Cli::try_parse_from([
+            "boxfab",
+            "template",
+            "build",
+            "--slug",
+            "ml-worker",
+            "--image",
+            "python:3.12-slim",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::Template(tpl) => match tpl.command {
+                TemplateSubcommand::Build(args) => {
+                    assert_eq!(args.slug, "ml-worker");
+                    assert_eq!(args.default_vcpu, None);
+                    assert_eq!(args.default_mem_mib, None);
+                    assert_eq!(args.max_vcpu, None);
+                    assert_eq!(args.max_mem_mib, None);
+                }
+                other => panic!("expected Build subcommand, got {other:?}"),
+            },
+            other => panic!("expected Template command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn templates_build_parses_all_compute_flags() {
+        let cli = Cli::try_parse_from([
+            "boxfab",
+            "templates",
+            "build",
+            "--slug",
+            "gpu-prep",
+            "-f",
+            "./Dockerfile",
+            "--default-vcpu",
+            "4",
+            "--default-mem-mib",
+            "4096",
+            "--max-vcpu",
+            "16",
+            "--max-mem-mib",
+            "32768",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::Template(tpl) => match tpl.command {
+                TemplateSubcommand::Build(args) => {
+                    assert_eq!(args.slug, "gpu-prep");
+                    assert_eq!(args.default_vcpu, Some(4));
+                    assert_eq!(args.default_mem_mib, Some(4096));
+                    assert_eq!(args.max_vcpu, Some(16));
+                    assert_eq!(args.max_mem_mib, Some(32768));
+                }
+                other => panic!("expected Build subcommand, got {other:?}"),
+            },
+            other => panic!("expected Template command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn template_build_legacy_vcpu_and_mem_aliases_parse() {
+        let cli = Cli::try_parse_from([
+            "boxfab",
+            "tpl",
+            "build",
+            "--slug",
+            "ml-worker",
+            "--image",
+            "python:3.12-slim",
+            "--vcpu",
+            "2",
+            "--mem",
+            "1024",
+        ])
+        .unwrap();
+
+        match cli.command {
+            Commands::Template(tpl) => match tpl.command {
+                TemplateSubcommand::Build(args) => {
+                    assert_eq!(args.default_vcpu, Some(2));
+                    assert_eq!(args.default_mem_mib, Some(1024));
+                    assert_eq!(args.max_vcpu, None);
+                    assert_eq!(args.max_mem_mib, None);
+                }
+                other => panic!("expected Build subcommand, got {other:?}"),
+            },
+            other => panic!("expected Template command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn templates_list_alias_parses() {
+        let cli = Cli::try_parse_from(["boxfab", "templates", "list"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Template(tpl) if matches!(tpl.command, TemplateSubcommand::List(_))
+        ));
     }
 }

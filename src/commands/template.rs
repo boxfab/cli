@@ -10,7 +10,12 @@ use crate::error::BoxFabError;
 use crate::output::{
     format_bytes, format_duration_ms, format_unix_ts, print_json, print_kv, print_table,
 };
-use crate::types::{BuildSseEvent, BuildTemplateRequest, TemplateSource};
+use crate::types::{BuildSseEvent, BuildTemplateRequest, Template, TemplateSource};
+
+const MIN_TEMPLATE_VCPU: u32 = 1;
+const MAX_TEMPLATE_VCPU: u32 = 64;
+const MIN_TEMPLATE_MEM_MIB: u32 = 128;
+const MAX_TEMPLATE_MEM_MIB: u32 = 131_072;
 
 pub async fn run(
     cli: &Cli,
@@ -50,6 +55,7 @@ async fn run_list(
                 t.slug.clone().unwrap_or_else(|| t.name.clone()),
                 t.template_id.clone(),
                 t.visibility.clone(),
+                format_template_compute(t),
                 if t.has_warm_snapshot { "warm" } else { "cold" }.to_owned(),
                 format_bytes(size),
                 format_unix_ts(t.created_at_unix),
@@ -61,12 +67,92 @@ async fn run_list(
             "NAME",
             "TEMPLATE ID",
             "VISIBILITY",
+            "COMPUTE",
             "SNAPSHOT",
             "SIZE",
             "CREATED",
         ],
         &rows,
     );
+    Ok(())
+}
+
+pub(crate) fn format_template_compute(template: &Template) -> String {
+    let default_part = match (template.default_vcpu, template.default_mem_mib) {
+        (Some(vcpu), Some(mem)) => Some(format!("{vcpu} vCPU / {mem} MiB")),
+        (Some(vcpu), None) => Some(format!("{vcpu} vCPU")),
+        (None, Some(mem)) => Some(format!("{mem} MiB")),
+        (None, None) => None,
+    };
+    let max_part = match (template.max_vcpu, template.max_mem_mib) {
+        (Some(max_vcpu), Some(max_mem)) => Some(format!("max {max_vcpu} vCPU / {max_mem} MiB")),
+        (Some(max_vcpu), None) => Some(format!("max {max_vcpu} vCPU")),
+        (None, Some(max_mem)) => Some(format!("max {max_mem} MiB")),
+        (None, None) => None,
+    };
+    match (default_part, max_part) {
+        (Some(def), Some(max)) => format!("{def} ({max})"),
+        (Some(def), None) => def,
+        (None, Some(max)) => max,
+        (None, None) => "-".to_owned(),
+    }
+}
+
+pub(crate) fn validate_template_compute(args: &TemplateBuildArgs) -> Result<(), BoxFabError> {
+    if let Some(vcpu) = args.default_vcpu
+        && !(MIN_TEMPLATE_VCPU..=MAX_TEMPLATE_VCPU).contains(&vcpu)
+    {
+        return Err(BoxFabError::InvalidArgument(format!(
+            "`--default-vcpu` ({vcpu}) must be in {MIN_TEMPLATE_VCPU}..={MAX_TEMPLATE_VCPU}"
+        )));
+    }
+    if let Some(max_vcpu) = args.max_vcpu
+        && !(MIN_TEMPLATE_VCPU..=MAX_TEMPLATE_VCPU).contains(&max_vcpu)
+    {
+        return Err(BoxFabError::InvalidArgument(format!(
+            "`--max-vcpu` ({max_vcpu}) must be in {MIN_TEMPLATE_VCPU}..={MAX_TEMPLATE_VCPU}"
+        )));
+    }
+    if let (Some(default_vcpu), Some(max_vcpu)) = (args.default_vcpu, args.max_vcpu)
+        && default_vcpu > max_vcpu
+    {
+        return Err(BoxFabError::InvalidArgument(format!(
+            "`--default-vcpu` ({default_vcpu}) must be <= `--max-vcpu` ({max_vcpu})"
+        )));
+    }
+
+    if let Some(mem) = args.default_mem_mib {
+        if !(MIN_TEMPLATE_MEM_MIB..=MAX_TEMPLATE_MEM_MIB).contains(&mem) {
+            return Err(BoxFabError::InvalidArgument(format!(
+                "`--default-mem-mib` ({mem}) must be in {MIN_TEMPLATE_MEM_MIB}..={MAX_TEMPLATE_MEM_MIB}"
+            )));
+        }
+        if !mem.is_multiple_of(2) {
+            return Err(BoxFabError::InvalidArgument(format!(
+                "`--default-mem-mib` ({mem}) must be a multiple of 2 MiB"
+            )));
+        }
+    }
+    if let Some(max_mem) = args.max_mem_mib {
+        if !(MIN_TEMPLATE_MEM_MIB..=MAX_TEMPLATE_MEM_MIB).contains(&max_mem) {
+            return Err(BoxFabError::InvalidArgument(format!(
+                "`--max-mem-mib` ({max_mem}) must be in {MIN_TEMPLATE_MEM_MIB}..={MAX_TEMPLATE_MEM_MIB}"
+            )));
+        }
+        if !max_mem.is_multiple_of(2) {
+            return Err(BoxFabError::InvalidArgument(format!(
+                "`--max-mem-mib` ({max_mem}) must be a multiple of 2 MiB"
+            )));
+        }
+    }
+    if let (Some(default_mem), Some(max_mem)) = (args.default_mem_mib, args.max_mem_mib)
+        && default_mem > max_mem
+    {
+        return Err(BoxFabError::InvalidArgument(format!(
+            "`--default-mem-mib` ({default_mem}) must be <= `--max-mem-mib` ({max_mem})"
+        )));
+    }
+
     Ok(())
 }
 
@@ -112,14 +198,18 @@ async fn run_build(
         ));
     };
 
+    validate_template_compute(args)?;
+
     let req = BuildTemplateRequest {
         name: slug.to_owned(),
         source,
         ready_command: args.ready_cmd.clone(),
         wait_for_warm_snapshot: args.wait_for_warm_snapshot,
         visibility: args.visibility.map(|v| v.as_str().to_owned()),
-        default_vcpu: Some(args.vcpu),
-        default_mem_mib: Some(args.mem),
+        default_vcpu: args.default_vcpu,
+        default_mem_mib: args.default_mem_mib,
+        max_vcpu: args.max_vcpu,
+        max_mem_mib: args.max_mem_mib,
         egress_preset: Some(args.egress.as_str().to_owned()),
     };
 
@@ -261,4 +351,106 @@ async fn run_delete(
         println!("Deleted template {}.", args.template_id);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::cli::{EgressPresetArg, TemplateBuildArgs};
+    use crate::types::Template;
+
+    use super::{format_template_compute, validate_template_compute};
+
+    fn sample_template(
+        default_vcpu: Option<u32>,
+        default_mem_mib: Option<u32>,
+        max_vcpu: Option<u32>,
+        max_mem_mib: Option<u32>,
+    ) -> Template {
+        Template {
+            template_id: "tpl_test".to_owned(),
+            name: "test".to_owned(),
+            digest: "sha256:abc".to_owned(),
+            erofs_layer_digests: Vec::new(),
+            total_erofs_bytes: 0,
+            has_warm_snapshot: true,
+            created_at_unix: 1767000000,
+            visibility: "platform".to_owned(),
+            slug: Some("test".to_owned()),
+            version_digest: None,
+            channel: None,
+            total_size_bytes: None,
+            cpu_profile: None,
+            prewarm_status: None,
+            default_vcpu,
+            default_mem_mib,
+            max_vcpu,
+            max_mem_mib,
+        }
+    }
+
+    fn base_build_args() -> TemplateBuildArgs {
+        TemplateBuildArgs {
+            slug: "ml-worker".to_owned(),
+            file: None,
+            image: Some("python:3.12-slim".to_owned()),
+            default_vcpu: None,
+            default_mem_mib: None,
+            max_vcpu: None,
+            max_mem_mib: None,
+            egress: EgressPresetArg::Packages,
+            ready_cmd: None,
+            wait_for_warm_snapshot: false,
+            visibility: None,
+            no_follow: false,
+        }
+    }
+
+    #[test]
+    fn format_template_compute_handles_all_combinations() {
+        assert_eq!(
+            format_template_compute(&sample_template(Some(2), Some(1024), None, None)),
+            "2 vCPU / 1024 MiB"
+        );
+        assert_eq!(
+            format_template_compute(&sample_template(Some(2), Some(1024), Some(8), Some(32768))),
+            "2 vCPU / 1024 MiB (max 8 vCPU / 32768 MiB)"
+        );
+        assert_eq!(
+            format_template_compute(&sample_template(None, None, None, None)),
+            "-"
+        );
+    }
+
+    #[test]
+    fn validate_template_compute_accepts_valid_and_omitted_bounds() {
+        let mut args = base_build_args();
+        assert!(validate_template_compute(&args).is_ok());
+
+        args.default_vcpu = Some(4);
+        args.default_mem_mib = Some(2048);
+        args.max_vcpu = Some(16);
+        args.max_mem_mib = Some(32768);
+        assert!(validate_template_compute(&args).is_ok());
+    }
+
+    #[test]
+    fn validate_template_compute_rejects_invalid_bounds() {
+        let mut bad_vcpu = base_build_args();
+        bad_vcpu.default_vcpu = Some(0);
+        assert!(validate_template_compute(&bad_vcpu).is_err());
+
+        let mut inverted_vcpu = base_build_args();
+        inverted_vcpu.default_vcpu = Some(16);
+        inverted_vcpu.max_vcpu = Some(8);
+        assert!(validate_template_compute(&inverted_vcpu).is_err());
+
+        let mut odd_mem = base_build_args();
+        odd_mem.default_mem_mib = Some(1025);
+        assert!(validate_template_compute(&odd_mem).is_err());
+
+        let mut inverted_mem = base_build_args();
+        inverted_mem.default_mem_mib = Some(4096);
+        inverted_mem.max_mem_mib = Some(2048);
+        assert!(validate_template_compute(&inverted_mem).is_err());
+    }
 }

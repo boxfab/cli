@@ -476,6 +476,14 @@ pub struct Template {
     pub cpu_profile: Option<String>,
     #[serde(default)]
     pub prewarm_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_vcpu: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_mem_mib: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_vcpu: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mem_mib: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -502,10 +510,14 @@ pub struct BuildTemplateRequest {
     pub wait_for_warm_snapshot: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visibility: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_vcpu: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_mem_mib: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_vcpu: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mem_mib: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub egress_preset: Option<String>,
 }
@@ -576,4 +588,105 @@ pub struct OAuthProtectedResourceMetadata {
     pub scopes_supported: Vec<String>,
     #[serde(default)]
     pub resource_documentation: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{BuildTemplateRequest, Template, TemplateSource};
+
+    #[test]
+    fn build_template_request_omits_unset_compute_fields() {
+        let req = BuildTemplateRequest {
+            name: "ml-worker".to_owned(),
+            source: TemplateSource::OciImage {
+                oci_image_ref: "python:3.12-slim".to_owned(),
+            },
+            ready_command: None,
+            wait_for_warm_snapshot: false,
+            visibility: None,
+            default_vcpu: None,
+            default_mem_mib: None,
+            max_vcpu: None,
+            max_mem_mib: None,
+            egress_preset: None,
+        };
+
+        let value: Value = serde_json::to_value(&req).unwrap();
+        let obj = value.as_object().unwrap();
+        assert_eq!(obj.get("name"), Some(&json!("ml-worker")));
+        assert_eq!(obj.get("source_type"), Some(&json!("oci_image")));
+        assert_eq!(obj.get("oci_image_ref"), Some(&json!("python:3.12-slim")));
+        assert!(!obj.contains_key("default_vcpu"));
+        assert!(!obj.contains_key("default_mem_mib"));
+        assert!(!obj.contains_key("max_vcpu"));
+        assert!(!obj.contains_key("max_mem_mib"));
+    }
+
+    #[test]
+    fn build_template_request_serializes_exact_compute_keys_when_set() {
+        let req = BuildTemplateRequest {
+            name: "ml-worker".to_owned(),
+            source: TemplateSource::Dockerfile {
+                dockerfile: "FROM python:3.12-slim\n".to_owned(),
+            },
+            ready_command: None,
+            wait_for_warm_snapshot: true,
+            visibility: Some("private".to_owned()),
+            default_vcpu: Some(4),
+            default_mem_mib: Some(2048),
+            max_vcpu: Some(16),
+            max_mem_mib: Some(32768),
+            egress_preset: Some("ai_apis".to_owned()),
+        };
+
+        let value: Value = serde_json::to_value(&req).unwrap();
+        assert_eq!(value["default_vcpu"], json!(4));
+        assert_eq!(value["default_mem_mib"], json!(2048));
+        assert_eq!(value["max_vcpu"], json!(16));
+        assert_eq!(value["max_mem_mib"], json!(32768));
+    }
+
+    #[test]
+    fn template_deserializes_with_and_without_compute_defaults() {
+        let with_compute: Template = serde_json::from_value(json!({
+            "template_id": "tpl_base",
+            "name": "base",
+            "digest": "sha256:abc",
+            "total_erofs_bytes": 1024,
+            "has_warm_snapshot": true,
+            "created_at_unix": 1767000000,
+            "visibility": "platform",
+            "default_vcpu": 2,
+            "default_mem_mib": 1024,
+            "max_vcpu": 8,
+            "max_mem_mib": 32768
+        }))
+        .unwrap();
+        assert_eq!(with_compute.default_vcpu, Some(2));
+        assert_eq!(with_compute.default_mem_mib, Some(1024));
+        assert_eq!(with_compute.max_vcpu, Some(8));
+        assert_eq!(with_compute.max_mem_mib, Some(32768));
+
+        let roundtrip: Value = serde_json::to_value(&with_compute).unwrap();
+        assert_eq!(roundtrip["default_vcpu"], json!(2));
+        assert_eq!(roundtrip["default_mem_mib"], json!(1024));
+        assert_eq!(roundtrip["max_vcpu"], json!(8));
+        assert_eq!(roundtrip["max_mem_mib"], json!(32768));
+
+        let without_compute: Template = serde_json::from_value(json!({
+            "template_id": "tpl_minimal",
+            "name": "minimal",
+            "digest": "sha256:def",
+            "total_erofs_bytes": 512,
+            "has_warm_snapshot": false,
+            "created_at_unix": 1767000000
+        }))
+        .unwrap();
+        assert_eq!(without_compute.default_vcpu, None);
+        assert_eq!(without_compute.default_mem_mib, None);
+        assert_eq!(without_compute.max_vcpu, None);
+        assert_eq!(without_compute.max_mem_mib, None);
+    }
 }

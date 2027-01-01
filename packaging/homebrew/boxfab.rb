@@ -1,7 +1,7 @@
 class Boxfab < Formula
   desc "Bare-metal microVM sandboxes, snapshots, templates, secrets, usage, and MCP setup"
   homepage "https://boxfab.io"
-  version "1.0.1"
+  version "1.0.2"
   license "MIT"
 
   on_macos do

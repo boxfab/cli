@@ -1,6 +1,6 @@
 {
   "name": "@boxfab/cli",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Official BoxFab CLI for bare-metal microVM sandboxes, instant memory-snapshot branching, live compute scaling, custom templates, and MCP setup",
   "homepage": "https://boxfab.io",
   "repository": {

@@ -96,7 +96,7 @@ boxfab snapshot list
 boxfab sandbox create --template warm-repo-cache
 
 # Build a custom template from a Dockerfile or OCI image with live streaming SSE build logs
-boxfab template build --slug ml-worker -f ./Dockerfile --vcpu 4 --mem 4096 --egress ai_apis
+boxfab template build --slug ml-worker -f ./Dockerfile --default-vcpu 4 --default-mem-mib 4096 --max-vcpu 16 --max-mem-mib 32768 --egress ai_apis
 boxfab template build --slug rust-ci --image rust:1.86-slim-trixie
 boxfab template builds
 ```
