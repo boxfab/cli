@@ -750,7 +750,22 @@ async fn mock_list_templates(headers: HeaderMap) -> Result<Json<Value>, (StatusC
                 "total_erofs_bytes": 104857600,
                 "has_warm_snapshot": true,
                 "created_at_unix": 1767000000,
-                "visibility": "platform"
+                "visibility": "platform",
+                "default_vcpu": 2,
+                "default_mem_mib": 1024,
+                "max_vcpu": 8,
+                "max_mem_mib": 32768
+            },
+            {
+                "template_id": "tpl_custom",
+                "name": "custom-minimal",
+                "slug": "custom-minimal",
+                "digest": "sha256:def",
+                "erofs_layer_digests": ["sha256:222"],
+                "total_erofs_bytes": 52428800,
+                "has_warm_snapshot": false,
+                "created_at_unix": 1767000100,
+                "visibility": "private"
             }
         ]
     })))
@@ -1424,21 +1439,25 @@ async fn template_build_streams_live_sse_logs_and_handles_failure() {
     )
     .unwrap();
 
-    // 1. Live SSE Dockerfile build
+    // 1. Live SSE Dockerfile build with explicit compute defaults & ceilings
     let build_out = boxfab_cmd(cfg_dir.path())
         .env("BOXFAB_API_KEY", TEST_API_KEY)
         .env("BOXFAB_RACK_URL", &rack_url)
         .args([
-            "template",
+            "templates",
             "build",
             "--slug",
             "ml-worker",
             "-f",
             dockerfile_path.to_str().unwrap(),
-            "--vcpu",
+            "--default-vcpu",
             "4",
-            "--mem",
+            "--default-mem-mib",
             "2048",
+            "--max-vcpu",
+            "16",
+            "--max-mem-mib",
+            "32768",
             "--egress",
             "ai_apis",
         ])
@@ -1459,9 +1478,11 @@ async fn template_build_streams_live_sse_logs_and_handles_failure() {
     assert_eq!(sent["source_type"], "dockerfile");
     assert_eq!(sent["default_vcpu"], 4);
     assert_eq!(sent["default_mem_mib"], 2048);
+    assert_eq!(sent["max_vcpu"], 16);
+    assert_eq!(sent["max_mem_mib"], 32768);
     assert_eq!(sent["egress_preset"], "ai_apis");
 
-    // 2. OCI image build with --no-follow
+    // 2. OCI image build with --no-follow omits unset compute defaults
     let oci_out = boxfab_cmd(cfg_dir.path())
         .env("BOXFAB_API_KEY", TEST_API_KEY)
         .env("BOXFAB_RACK_URL", &rack_url)
@@ -1481,8 +1502,39 @@ async fn template_build_streams_live_sse_logs_and_handles_failure() {
     let sent_oci = state.last_build_req.lock().unwrap().clone().unwrap();
     assert_eq!(sent_oci["source_type"], "oci_image");
     assert_eq!(sent_oci["oci_image_ref"], "rust:1.86-slim-trixie");
+    let oci_obj = sent_oci.as_object().unwrap();
+    assert!(!oci_obj.contains_key("default_vcpu"));
+    assert!(!oci_obj.contains_key("default_mem_mib"));
+    assert!(!oci_obj.contains_key("max_vcpu"));
+    assert!(!oci_obj.contains_key("max_mem_mib"));
 
-    // 3. Failed SSE build returns non-zero exit code
+    // 3. `templates list` renders default compute in human table and preserves fields in --json
+    let list_human = boxfab_cmd(cfg_dir.path())
+        .env("BOXFAB_API_KEY", TEST_API_KEY)
+        .env("BOXFAB_RACK_URL", &rack_url)
+        .args(["templates", "list"])
+        .output()
+        .unwrap();
+    assert!(list_human.status.success());
+    let list_stdout = String::from_utf8_lossy(&list_human.stdout);
+    assert!(list_stdout.contains("COMPUTE"));
+    assert!(list_stdout.contains("2 vCPU / 1024 MiB"));
+    assert!(list_stdout.contains("max 8 vCPU / 32768 MiB"));
+
+    let list_json_out = boxfab_cmd(cfg_dir.path())
+        .env("BOXFAB_API_KEY", TEST_API_KEY)
+        .env("BOXFAB_RACK_URL", &rack_url)
+        .args(["templates", "list", "--json"])
+        .output()
+        .unwrap();
+    assert!(list_json_out.status.success());
+    let list_json: Value = serde_json::from_slice(&list_json_out.stdout).unwrap();
+    assert_eq!(list_json["templates"][0]["default_vcpu"], 2);
+    assert_eq!(list_json["templates"][0]["default_mem_mib"], 1024);
+    assert_eq!(list_json["templates"][0]["max_vcpu"], 8);
+    assert_eq!(list_json["templates"][0]["max_mem_mib"], 32768);
+
+    // 4. Failed SSE build returns non-zero exit code
     *state.fail_next_build.lock().unwrap() = true;
     let fail_out = boxfab_cmd(cfg_dir.path())
         .env("BOXFAB_API_KEY", TEST_API_KEY)
